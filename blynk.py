@@ -22,7 +22,9 @@ class Monitor:
                 parts.append(f"{key}={v}")
             query = '?' + '&'.join(parts)
             url = self.BLYNK_URL + query
+            print('show URL:', url)
             response = urequests.get(url)
+ 
             try:
                 success = response.status_code == 200
                 print('Blynk response:', response.status_code, success)
