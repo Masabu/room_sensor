@@ -2,7 +2,7 @@
 from machine import Pin
 import time
 
-def LED(pin_num, repeattition=0, interval=0):
+def LED(pin_num, repeattition=2, interval=0.1):
     """Blink LED on specified pin"""
     led = Pin(pin_num, Pin.OUT)
     for i in range(repeattition):

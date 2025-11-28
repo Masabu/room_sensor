@@ -71,55 +71,65 @@ ESP32-based temperature and humidity monitoring system with automatic heater con
   - Uses WorldTimeAPI
   - Updates RTC with correct time
 
-## Main Application Logic (`main.py`)
+### `control.py` - Smart Plug Controller
 
-### Initialization Sequence
+**Class: `SmartPlugController`**
+- `__init__(mode='temp', temp_thresholds=(66.0, 70.0), hum_thresholds=(35.0, 45.0), schedule=(2,13))`
+  - `mode`: `'temp'` or `'humidity'` selects which metric drives control
+  - `temp_thresholds`: `(low, high)` Fahrenheit hysteresis pair
+  - `hum_thresholds`: `(low, high)` %RH hysteresis pair
+  - `schedule`: `(start_hour_utc, end_hour_utc)` active window (wraps midnight if start > end)
+- `is_active_time()` → `bool`: inside scheduled hours
+- `evaluate(plug, temp, hum)` → `(status_text, status_num, reason)`
+  - `status_text`: `'On' | 'Off' | 'Non_heater_time'`
+  - `status_num`: `1 | 0 | -1`
+  - Applies hysteresis: below low → ON, above high → OFF, between → maintain
+- `build_default_controller(mode='temp')`: factory convenience
 
-1. **I2C Setup**: Initialize I2C bus on GPIO 21 (SDA) and GPIO 22 (SCL)
-2. **Sensor Discovery**: Scan I2C bus for SHT45 sensor at address 0x44
-3. **WiFi Connection**: Connect to available WiFi network
-4. **Time Sync**: Synchronize to Chicago timezone
-5. **Blynk Setup**: Initialize Blynk monitor with auth token
-6. **Smart Plug Setup**: Connect to TP-Link plug via local network
+### Main Application Logic (`main.py`)
 
-### Temperature Control Logic
+Refactored for compactness. Key functions:
 
-**Thresholds:**
-- `TEMP_LOW`: 66°F (turn heater ON below this)
-- `TEMP_HIGH`: 70°F (turn heater OFF above this)
-- Hysteresis range: 66-70°F (maintain current state)
-
-**Time Schedule:**
-- Operating hours: 8 PM (20:00) to 7 AM (07:00)
-- Outside these hours: heater is always OFF
-
-**Control Algorithm:**
 ```python
-if is_heater_time():
-    if temp < TEMP_LOW:
-        heater = ON
-    elif temp > TEMP_HIGH:
-        heater = OFF
-    else:  # Between TEMP_LOW and TEMP_HIGH
-        heater = maintain current state (hysteresis)
-else:
-    heater = OFF  # Non-heater time
+sensor, monitor, plug, controller = setup()
+
+def loop_once():
+  ok, temp, hum = sensor.read()
+  if not ok:
+    return
+  status_txt, status_num, reason = controller.evaluate(plug, temp, hum)
+  send_blynk(temp, hum, status_txt, status_num)
 ```
 
-### Main Loop (30 second cycle)
+Execution: `while True: loop_once(); sleep(30)`
 
-1. **Read Sensor**: Get temperature and humidity from SHT45
-2. **LED Indicator**: Blink GPIO 5 LED (sensor read success)
-3. **Heater Control**: Apply temperature control logic with time schedule
-4. **Status Determination**:
-   - `"On"`: Heater actively running
-   - `"Off"`: Heater off (too warm or in hysteresis)
-   - `"Non-heater time"`: Outside 8 PM - 7 AM schedule
-5. **Blynk Upload**: Send data to virtual pins
-   - V0: Temperature (°F)
-   - V1: Humidity (%)
-   - V2: Heater status (text)
-6. **LED Indicator**: Blink GPIO 15 LED (Blynk upload success)
+Virtual pin mapping is configurable per device via `PIN_MAP` in `secret.py`:
+
+```python
+PIN_MAP = ('V10','V11','V12','V13')  # temp, humidity, status text, status numeric
+```
+
+If absent, defaults to `('V0','V1','V2','V3')`.
+
+### Control Modes
+
+- Temperature Mode: uses `temp_thresholds` (default 66/70°F)
+- Humidity Mode: set controller with `mode='humidity'` to use `hum_thresholds` (default 35/45 %RH)
+
+### Schedule
+
+Stored as UTC hours (device RTC kept in UTC). Default `(2,13)` equals 20:00–07:00 Chicago (UTC-6) using wrap-around.
+Outside schedule → plug forced OFF (`status_num = -1`).
+
+### Blynk Data
+
+Sent as dictionary built from `PIN_MAP`:
+- Pin 0: temperature (°F)
+- Pin 1: humidity (%)
+- Pin 2: status text
+- Pin 3: status numeric
+
+Add more pins (e.g. reason string) by extending `PIN_MAP` and `send_blynk` accordingly.
 
 ## Dependencies
 
@@ -150,6 +160,9 @@ BLYNK_AUTH_TOKEN = "YourBlynkAuthToken"
 
 # TP-Link smart plug IP
 PLUG_IP = "192.168.x.x"
+
+# Optional per-device virtual pin mapping
+PIN_MAP = ("V0", "V1", "V2", "V3")  # change per device; order: temp, hum, status text, status num
 ```
 
 ## Installation
@@ -202,9 +215,9 @@ mpremote connect /dev/ttyUSB0
 
 ## LED Status Indicators
 
-- **GPIO 2**: WiFi connection success (3 slow blinks)
-- **GPIO 5**: Sensor reading success (3 fast blinks)
-- **GPIO 15**: Blynk upload success (5 fast blinks)
+- **GPIO 2**: WiFi connection success (2 slow blinks)
+- **GPIO 5**: Sensor read heartbeat (short double blink)
+- **GPIO 15**: Blynk upload success (3 medium blinks)
 
 ## Troubleshooting
 
@@ -227,6 +240,15 @@ mpremote connect /dev/ttyUSB0
 - Verify `BLYNK_AUTH_TOKEN` is correct
 - Check internet connectivity
 - Verify virtual pins are configured in Blynk dashboard
+
+## Upload Script
+
+`upload.sh` now copies `control.py` and performs a soft reset:
+
+```bash
+./upload.sh        # uses /dev/ttyUSB0 by default
+PORT=/dev/ttyUSB1 ./upload.sh
+```
 
 ## License
 

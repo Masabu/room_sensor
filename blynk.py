@@ -11,6 +11,17 @@ class Monitor:
         """Send dict of virtual-pin -> value pairs to Blynk.
         Keys normalized to 'Vn' format. Returns True if successful."""
         try:
+            # Normalize input to dict
+            if not isinstance(data, dict):
+                # Common accidental pattern: data = {..}, -> becomes a 1-tuple
+                if isinstance(data, (list, tuple)) and len(data) == 1 and isinstance(data[0], dict):
+                    data = data[0]
+                else:
+                    # Try to coerce iterable of pairs
+                    try:
+                        data = {k: v for k, v in data}
+                    except Exception:
+                        raise TypeError('send_to_blynk expected dict or iterable of (key,value); got ' + str(type(data)))
             parts = [f"token={self.BLYNK_AUTH}"]
             for k, v in data.items():
                 if isinstance(k, int) or (isinstance(k, str) and k.isdigit()):
