@@ -27,3 +27,16 @@ def connect_wifi(ssid_list, password_list, max_attempts=10, log=None):
     print("All SSIDs failed.")
 
     return False
+
+def disconnect_wifi():
+    """Deactivate WiFi STA interface to reduce power consumption (battery mode)."""
+    try:
+        wlan = network.WLAN(network.STA_IF)
+        if wlan.active():
+            wlan.disconnect()
+            wlan.active(False)
+            print("WiFi interface deactivated")
+        else:
+            print("WiFi already inactive")
+    except Exception as e:
+        print("WiFi deactivate error:", e)
